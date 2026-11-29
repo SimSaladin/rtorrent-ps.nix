@@ -20,7 +20,7 @@ method.set_key = event.download.finished, !time_stamp, \
   ((pyro._tm_completed.now))
 method.set_key = event.download.hash_done, !time_stamp, \
   {(branch, (and, (d.complete), (not, (d.custom, tm_completed))), \
-    ((pyro._tm_completed.now)) )}
+    ((pyro._tm_completed.now)))}
 
 
 # EVENTS: Activation intervals
@@ -87,5 +87,4 @@ schedule = pyro_update_last_xfer, 33, 17, \
 method.insert.simple = d.timestamp.last_xfer.print, \
   ((print, ((cat, \
         ((convert.date, ((d.timestamp.last_xfer)))), " ", \
-        ((convert.time, ((d.timestamp.last_xfer)))) \
-  ))))
+        ((convert.time, ((d.timestamp.last_xfer)))) ))))

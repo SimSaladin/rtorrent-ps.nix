@@ -4,7 +4,7 @@
 # UI/CMD: Use rtcontrol filter (^X s=KEYWORD, ^X t=TRACKER, ^X f="FILTER")
 method.insert.simple = s, \
   ((execute.nothrow, (cat, (pyro.bin_dir), rtcontrol), --detach, -qV, \
-    "[", ((cat, "*", ((argument.0)), "*")), OR, ((cat, "custom_displayname=*", ((argument.0)), "*")), "]"))
+    "[", ((cat, "*", ((argument.0)), "*")), "OR", ((cat, "custom_displayname=*", ((argument.0)), "*")), "]"))
 method.insert.simple = t, \
   ((execute.nothrow, (cat, (pyro.bin_dir), rtcontrol), --detach, -qV, \
     ((cat, "alias=", ((argument.0))))))

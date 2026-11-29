@@ -80,14 +80,13 @@ in
         requires = lib.optional serviceCfg.enableSocketActivation "rtorrent-ps.socket";
         wantedBy = lib.optional (!serviceCfg.enableSocketActivation) "multi-user.target";
         restartTriggers = [ serviceCfg.configFile ];
-
+        environment = lib.mkForce serviceCfg.environment;
         serviceConfig = nix-support.serviceConfig // {
           User = serviceCfg.user;
           Group = serviceCfg.group;
           ProtectHome = true;
           RemoveIPC = true;
         };
-        environment = lib.mkForce serviceCfg.environment;
       };
     };
 

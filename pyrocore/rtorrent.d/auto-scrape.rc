@@ -47,32 +47,33 @@ method.insert.simple = pyro._last_scrape.bump, ((do, \
 method.insert.simple = d.tracker.bump_scrape, ((do, \
   {(d.tracker.send_scrape, 0)}, \
   {(pyro._last_scrape.bump)}, \
-  {(branch, (pyro.scrape_verbose), ((pyro._last_scrape.print)))} \
-  ))
+  {(branch, (pyro.scrape_verbose), ((pyro._last_scrape.print)))} ))
 
 # HELPER: Check if the required time interval (arg.0) has passed,
 #         if yes then call 'd.tracker.bump_scrape'
 method.insert = pyro._scrape.send_after, simple|private, \
-    "branch={ (elapsed.greater, $d.custom=tm_last_scrape, $argument.0=), d.tracker.bump_scrape=}"
+  "branch={ (elapsed.greater, $d.custom=tm_last_scrape, $argument.0=), d.tracker.bump_scrape=}"
 
 # HELPER: Check for non-existing or empty custom field,
 #         to be able to test its validity later
 method.insert = pyro._last_scrape.poll, simple|private, \
-    "branch={d.custom=tm_last_scrape, pyro._scrape.send_after=$argument.0=, d.tracker.bump_scrape=}"
+  "branch={d.custom=tm_last_scrape, pyro._scrape.send_after=$argument.0=, d.tracker.bump_scrape=}"
 
 # SCHEDULE: Check for elapsed intervals every 5 minutes, and update scrape info
 #           for active items and idle/stopped ones according to their interval settings.
-schedule = pyro_last_scrape_check, 333, 300,\
-    ((d.multicall2, default,\
-        "branch=\"or={d.up.rate=,d.down.rate=,}\",\
-            pyro._last_scrape.poll=$pyro.scrape_interval.active=,\
-            pyro._last_scrape.poll=$pyro.scrape_interval.idle="))
+schedule = pyro_last_scrape_check, 333, 300, \
+  ((d.multicall2, default, \
+        "branch=\"or={d.up.rate=, d.down.rate=,}\", \
+            pyro._last_scrape.poll = $pyro.scrape_interval.active=, \
+            pyro._last_scrape.poll = $pyro.scrape_interval.idle="))
 
 # EVENT: Initialize 'tm_last_scrape' for newly added items
 method.set_key = event.download.inserted_new, pyro_last_scrape_init, ((pyro._last_scrape.bump))
 
 # UI/Key: Manually send scrape with "&"
-pyro.bind_key = manual_scrape, &, "d.tracker.bump_scrape= ; branch=pyro.scrape_verbose=,false=,pyro._last_scrape.print="
+pyro.bind_key = manual_scrape, &, \
+  "d.tracker.bump_scrape= ; \
+   branch = pyro.scrape_verbose=, false=, pyro._last_scrape.print="
 
 # Scrape a little after completion (on average after 30 sec)
 pyro.collapsed_view.add = scheduled_scrape_once

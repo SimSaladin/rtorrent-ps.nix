@@ -43,32 +43,16 @@ method.insert  = pyro.log_rotate, multi|rlookup|static
 method.set_key = pyro.log_rotate, !stamp, \
   ((pyro.log_stamp.current.set, ((pyro.date_iso.log_stamp))))
 
-method.set_key = pyro.log_rotate, ~messages, {(do, \
-  ((log.open_file, messages, ((pyro.logfile_path, messages)))), \
-  ((log.messages, messages)) \
-  )}
+# Output the internal "important" log buffer into the "messages" log
+method.set_key = pyro.log_rotate, ~important, {(do, \
+  ((log.open_file.flush, important, ((pyro.logfile_path, messages)))))}
 
 method.set_key = pyro.log_rotate, system, {(do, \
-  ((log.open_file, system, ((pyro.logfile_path, system)))), \
-  ((log.add_output, system, system)) \
-  )}
-
-method.set_key = pyro.log_rotate, events, {(do, \
-  ((log.open_file, events, ((pyro.logfile_path, events)))), \
-  ((log.add_output, events, events)), \
-  ((log.add_output, session_events, events)), \
-  ((log.add_output, ui_events, events)) \
-  )}
-
-method.set_key = pyro.log_rotate, errors, {(do, \
-  ((log.open_file, errors, ((pyro.logfile_path, errors)))), \
-  ((log.add_output, errors, errors)) \
-  )}
-
-method.set_key = pyro.log_rotate, dht, {(do, \
-  ((log.open_file, dht, ((pyro.logfile_path, dht)))), \
-  ((log.add_output, dht, dht)) \
-  )}
+  ((log.open_file.flush, system, ((pyro.logfile_path, system)))), \
+  ((log.add_output, system, system)), \
+  ((log.add_output, errors, system)), \
+  ((log.add_output, dht, system)), \
+  ((log.add_output, ui_events, system)))}
 
 method.set_key = pyro.log_rotate, execute, \
   ((log.execute, ((pyro.logfile_path, execute))))
@@ -90,8 +74,7 @@ schedule = pyro_logfile_pruning, 01:20:00, 24:00:00, \
   ((execute.system, ((pmb._logfile_find_cmd, "log.gz", ((pyro.log_retention.days)), rm))))
 
 schedule = pyro_startup_log_xmlrpc_open, 7, 0, \
-  ((do, {(branch, \
-    (pyro.log.xmlrpc.enabled), \
+  ((do, {(branch, (pyro.log.xmlrpc.enabled), \
     ((log.xmlrpc, ((pyro.logfile_path, xmlrpc)) )))}))
 
 # Open logs initially on startup

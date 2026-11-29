@@ -56,21 +56,21 @@ in
     name = "rt-ps-nixos-headless";
     imports = [ common ];
     nodes.server = _: {
-      programs.rtorrent-ps.enable = true;
       services.rtorrent-ps = {
         enable = true;
         daemon = true;
         enableSocketActivation = true;
-        settings = {
-          network.http.dns_cache_timeout = -1;
-          network.listen.port = 1243;
-          throttle.global_down = "1234M";
-          protocol.encryption = "prefer";
-          extraConfig = "";
-          pyro.categories = {
-            category1 = { };
-            category2 = { };
-          };
+      };
+      programs.rtorrent-ps.enable = true;
+      programs.rtorrent-ps.settings = {
+        network.http.dns_cache_timeout = -1;
+        network.listen.port = 1243;
+        throttle.global_down = "1234M";
+        protocol.encryption = "prefer";
+        extraConfig = "";
+        pyro.categories = {
+          category1 = { };
+          category2 = { };
         };
       };
     };

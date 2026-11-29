@@ -1,10 +1,49 @@
 #
 # Common module of Nix options for rtrorrent configuration.
 #
-{ lib, config, ... }:
+{ lib, config, pkgs, package, ... }:
 
 let
   inherit (lib) types mkOption;
+
+  pyro-config-py = "${package.pyroPyEnv}/lib/pyroscope/config.py";
+
+  ini = pkgs.formats.ini {
+    listToValue = ls: lib.concatStringsSep "#\n    " ls;
+  };
+
+  pyEnv = pkgs.python3.withPackages (ps: [
+    ps.ini2toml
+    ps.tomlkit
+    ps.configupdater
+  ]);
+
+  pyroscopeDefaultConfig = lib.importTOML (pkgs.runCommand "pyroscope-config-toml" { nativeBuildInputs = [ pyEnv ]; } ''
+    ini2toml ${./pyroscope.config.ini} > $out
+  '');
+
+  pyroscopeOptions = { config, ... }: {
+    options = {
+      settings = lib.mkOption {
+        inherit (ini) type;
+        default = { };
+      };
+
+      "config.ini" = lib.mkOption {
+        type = types.raw;
+      };
+    };
+
+    config = {
+      settings = lib.mkMerge [
+        (lib.mapAttrs (_: lib.mapAttrs (_: lib.mkDefault)) pyroscopeDefaultConfig)
+        {
+          GLOBAL.config_script = pyro-config-py;
+        }
+      ];
+      "config.ini" = ini.generate "config.ini" config.settings;
+    };
+  };
 
   # Rate is always >= 0.
   # Either integer without unit or a string which is a number with the rate
@@ -577,6 +616,14 @@ in
       internal = true;
       description = "The generated rtorrent.rc contents.";
     };
+
+    pyroscope = mkOption {
+      type = types.submodule pyroscopeOptions;
+      default = { };
+      description = ''
+        Pyroscope settings.
+      '';
+    };
   };
 
   config = {
@@ -644,8 +691,18 @@ in
 
     generatedConfig = ''
       ### Settings ###
-      ${fmtNestedSettings (lib.removeAttrs config ["_module" "generatedConfig" "pyro"
-      "methods" "schedules" "directoryWatches" "trackerAliases" "extraConfig" "dhtBootstrapNodes"])}
+      ${fmtNestedSettings (lib.removeAttrs config [
+        "_module"
+        "generatedConfig"
+        "pyro"
+        "methods"
+        "schedules"
+        "directoryWatches"
+        "trackerAliases"
+        "extraConfig"
+        "dhtBootstrapNodes"
+        "pyroscope"
+      ])}
 
       ### Categories ###
       ${lib.concatMapAttrsStringSep "\n" (k: _: "pyro.category.add = \"${k}\"") config.pyro.categories}

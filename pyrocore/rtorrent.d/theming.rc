@@ -13,7 +13,7 @@
 
 # UI/Key: Bind theme rotation to '~'
 pyro.bind_key = rotate_theme, ~, \
-    "try_import=(execute.capture_nothrow, (cat,(pyro.bin_dir),python-pyrocore), -m, pyrocore.ui.theming, -qn)"
+  "try_import=(execute.capture_nothrow, (cat,(pyro.bin_dir),python-pyrocore), -m, pyrocore.ui.theming, -qn)"
 
 # HELPER: This is used within theme files, currently just announces the switch
 method.insert.simple = pyro.color_theme.name, \

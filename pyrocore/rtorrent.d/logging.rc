@@ -1,9 +1,5 @@
 ### Event Logging ###########################################################
 #                                                              vim: ft=rtorrent
-#
-# To disable this, use
-#
-#   echo >>~/.pyroscope/rtorrent.d/.rcignore "logging.rc.default"
 
 method.insert.simple = pyro._date_now, \
   ((string.replace, ((convert.date, ((system.time_seconds)))), {/, .}))

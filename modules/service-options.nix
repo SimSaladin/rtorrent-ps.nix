@@ -9,12 +9,11 @@
 
 let
   inherit (lib) types;
-
   cfg = config.services.rtorrent-ps;
+  programCfg = config.programs.rtorrent-ps;
   rtorrent-ps = config.programs.rtorrent-ps.finalPackage;
 
   support = {
-
     servicePath = [
       rtorrent-ps
       pkgs.coreutils
@@ -174,9 +173,7 @@ let
       # <https://github.com/SimSaladin/tmux/commit/ceefb8a57d045961ee3ee8c5b4d1e0d21c48825e>
       #
       # Note that user manager needs to block the user dbus bus as well!
-      InaccessiblePaths = [
-        "/run/dbus/system_bus_socket"
-      ];
+      InaccessiblePaths = [ "/run/dbus/system_bus_socket" ];
       NotifyAccess = "all";
       GuessMainPID = false;
       ExecStart = support.tmuxStartScript;
@@ -208,14 +205,6 @@ in
       default = [ ];
       description = ''
         Command-line arguments used to start rtorrent-ps as a service.
-      '';
-    };
-
-    settings = lib.mkOption {
-      type = types.submodule [ ./rtorrent-options.nix ];
-      default = { };
-      description = ''
-        Additional rtorrent.rc settings.
       '';
     };
 
@@ -346,10 +335,10 @@ in
           # Append service config file if we have one
           (lib.optional (cfg.configFile != null) (lib.mkAfter "-oimport=${cfg.configFile}"))
         ];
-        configFile = lib.mkIf (cfg.settings.generatedConfig != "") (
+        configFile = lib.mkIf (programCfg.settings.generatedConfig != "") (
           pkgs.writeTextFile {
             name = "rtorrent.rc";
-            text = cfg.settings.generatedConfig;
+            text = programCfg.settings.generatedConfig;
           }
         );
         tmux.settings = ''

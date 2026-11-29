@@ -4,7 +4,7 @@
 { config, lib, ... }:
 
 let
-  inherit (lib) types mkIf mkOption;
+  inherit (lib) mkIf;
 
   programCfg = config.programs.rtorrent-ps;
   serviceCfg = config.services.rtorrent-ps;
@@ -15,18 +15,6 @@ in
     ./service-options.nix
   ];
 
-  options = {
-    programs.rtorrent-ps = {
-      settings = mkOption {
-        type = types.submodule [ ./rtorrent-options.nix ];
-        default = { };
-        description = ''
-          Local rtorrent configuration that gets written to `{baseDir}/_rtlocal.rc`.
-        '';
-      };
-    };
-  };
-
   config = lib.mkMerge [
     (mkIf programCfg.enable {
 
@@ -36,12 +24,22 @@ in
 
       home.packages = [ programCfg.finalPackage ];
 
+      # XXX only works when baseDir is under home!
       home.file."${
         builtins.replaceStrings [ "${config.home.homeDirectory}/" ] [ "" ] programCfg.baseDir
       }/_rtlocal.rc" =
         {
           enable = programCfg.settings.generatedConfig != "";
           text = programCfg.settings.generatedConfig;
+        };
+
+      # XXX only works when baseDir is under home!
+      home.file."${
+        builtins.replaceStrings [ "${config.home.homeDirectory}/" ] [ "" ] programCfg.baseDir
+      }/pyroscope/config.ini" =
+        {
+          enable = programCfg.settings.pyroscope."config.ini" != "";
+          source = programCfg.settings.pyroscope."config.ini";
         };
 
       xdg.desktopEntries.rtorrent-magnet = {

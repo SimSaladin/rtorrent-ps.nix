@@ -20,20 +20,25 @@
 , rtorrent
 , rtorrent-magnet
 , rtorrent-config
+
+  # semi-hardcoded settings
 , RT_HOME ? "$HOME/.rtorrent"
 , RT_SOCKET ? "$RT_HOME/.scgi_local"
 , RT_DOWNLOAD_PATH ? null
 , PYRO_CONFIG_DIR ? "$RT_HOME/pyroscope"
+, pyroscopeConfig ? "${pyrocore}/lib/pyroscope/config.ini"
 , colorScheme ? "solarized-blue"
 , initRc ? rtorrent-config.createRtorrentRC { }
 }:
 
 let
   pyroPyEnv = pyrocore.passthru.pyEnv;
+
   rtorrentConfigString = ''
     # Load pyrocore settings
     ${pyrocore.passthru.rtorrentConfigString}
   '';
+
   binPath = [
     coreutils
     lsof
@@ -43,6 +48,57 @@ let
     findutils
     rtorrent
   ];
+
+  ensurePyroConfigINI = ''
+    ensurePyroConfigINI () {
+
+      local conf=$PYRO_CONFIG_DIR/config.ini
+      local source=${pyroscopeConfig}
+
+      if [[ ! -e $conf ]]; then
+        echo "Writing default pyroscope config.ini to $conf" >&2
+        ln -ns "$source" "$conf"
+      elif diff -q "$conf" "$source"; then
+        :
+      elif [[ -L $conf ]]; then
+        echo "Replacing old pyroscope config.ini with new" >&2
+        mv "$conf" "''${conf}.bak"
+        ln -ns "$source" "$conf"
+      else
+        echo "warning: pyroscope config at $conf does not match expected $source" >&2
+      fi
+    }
+
+    ensurePyroConfigINI
+  '';
+
+  ensureColorSchemes = ''
+    ensureColorSchemes () {
+
+      local dir=$PYRO_CONFIG_DIR/color-schemes
+      local -a srcs=(
+        ${./color-schemes}/*
+        ${pyrocore}/lib/pyroscope/color-schemes/*
+      )
+
+      if [[ ! -e $dir ]]; then
+        mkdir -p "$dir"
+      fi
+
+      local path fname
+      for path in "''${srcs[@]}"; do
+        fname=$(basename -- "$path")
+        if ! [[ -e $dir/$fname ]]; then
+          cp --no-preserve=mode -v "$path" "$dir/$fname"
+        fi
+      done
+
+      echo ${colorScheme} > "$dir/.current"
+    }
+
+    ensureColorSchemes
+  '';
+
   startScript = writeShellApplication {
     name = "rtorrent-ps";
     text = ''
@@ -53,17 +109,8 @@ let
       ${lib.optionalString (!isNull RT_DOWNLOAD_PATH) ''export RT_DOWNLOAD_PATH=''${RT_DOWNLOAD_PATH:-"${RT_DOWNLOAD_PATH}"}''}
 
       mkdir -p "$PYRO_CONFIG_DIR"
-      if [[ ! -e $PYRO_CONFIG_DIR/config.ini ]]; then
-        echo "Writing a default pyroscope config.ini" >&2
-        cp --no-preserve=mode ${pyrocore}/lib/pyroscope/config.ini "$PYRO_CONFIG_DIR/config.ini"
-      fi
-      if [[ ! -e $PYRO_CONFIG_DIR/color-schemes ]]; then
-        mkdir -p "$PYRO_CONFIG_DIR/color-schemes"
-        for f in ${pyrocore}/lib/pyroscope/color-schemes/* ${./color-schemes}/*; do
-          cp --no-preserve=mode -v "$f" "$PYRO_CONFIG_DIR/color-schemes/$(basename -- "$f")"
-        done
-        echo ${colorScheme} > "$PYRO_CONFIG_DIR/color-schemes/.current"
-      fi
+      ${ensurePyroConfigINI}
+      ${ensureColorSchemes}
       ${lib.fileContents ./start.sh}
     '';
     runtimeInputs = binPath;
