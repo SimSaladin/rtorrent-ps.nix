@@ -65,10 +65,10 @@ let
           lib.escapeShellArgs [ (support.mkACLs "rw") cfg.tmux.socketPath ]
         }
         run-shell -Ebd 1 '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${
-          lib.escapeShellArgs [ (support.mkACLs "rw") cfg.scgiLocal ]
+          lib.escapeShellArgs [ (support.mkACLs "rx") cfg.stateDir ]
         }
         run-shell -Ebd 1 '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${
-          lib.escapeShellArgs [ (support.mkACLs "rx") cfg.stateDir ]
+          lib.escapeShellArgs [ (support.mkACLs "rw") cfg.scgiLocal ]
         }
       ''}
       display-message -p -d 1 "Service process launched in tmux window"

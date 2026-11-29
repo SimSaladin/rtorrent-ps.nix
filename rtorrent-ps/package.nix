@@ -15,6 +15,7 @@
 , lsof
 , gzip
 , findutils
+, diffutils
 , pyrocore
 , rtorrentPSVersion
 , rtorrent
@@ -57,8 +58,11 @@ let
 
       if [[ ! -e $conf ]]; then
         echo "Writing default pyroscope config.ini to $conf" >&2
+        if [[ -L $conf ]]; then
+          rm -v -- "$conf"
+        fi
         ln -ns "$source" "$conf"
-      elif diff -q "$conf" "$source"; then
+      elif ${diffutils}/bin/diff -q "$conf" "$source"; then
         :
       elif [[ -L $conf ]]; then
         echo "Replacing old pyroscope config.ini with new" >&2
@@ -89,11 +93,14 @@ let
       for path in "''${srcs[@]}"; do
         fname=$(basename -- "$path")
         if ! [[ -e $dir/$fname ]]; then
-          cp --no-preserve=mode -v "$path" "$dir/$fname"
+          if [[ -L $dir/$fname ]]; then
+            rm -v -- "$dir/$fname"
+          fi
+          ln -ns "$(readlink -f "$path")" "$dir/$fname"
         fi
       done
 
-      echo ${colorScheme} > "$dir/.current"
+      echo ${colorScheme} > "$dir/.current" || :
     }
 
     ensureColorSchemes
