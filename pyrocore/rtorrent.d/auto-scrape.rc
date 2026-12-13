@@ -64,8 +64,8 @@ method.insert = pyro._last_scrape.poll, simple|private, \
 schedule = pyro_last_scrape_check, 333, 300, \
   ((d.multicall2, default, \
         "branch=\"or={d.up.rate=, d.down.rate=,}\", \
-            pyro._last_scrape.poll = $pyro.scrape_interval.active=, \
-            pyro._last_scrape.poll = $pyro.scrape_interval.idle="))
+            pyro._last_scrape.poll=$pyro.scrape_interval.active=, \
+            pyro._last_scrape.poll=$pyro.scrape_interval.idle="))
 
 # EVENT: Initialize 'tm_last_scrape' for newly added items
 method.set_key = event.download.inserted_new, pyro_last_scrape_init, ((pyro._last_scrape.bump))
@@ -78,11 +78,14 @@ pyro.bind_key = manual_scrape, &, \
 # Scrape a little after completion (on average after 30 sec)
 pyro.collapsed_view.add = scheduled_scrape_once
 view.filter = scheduled_scrape_once, ((false))
+
 method.insert = pyro._add_to_scheduled_scrape_once, simple|private, \
     "d.views.push_back_unique = scheduled_scrape_once ; \
      view.set_visible = scheduled_scrape_once"
+
 method.set_key = event.download.finished, !add_to_scheduled_scrape_once, \
     ((pyro._add_to_scheduled_scrape_once))
+
 schedule = do_scheduled_scrape_once, 127, 60, \
     ((d.multicall2, scheduled_scrape_once, \
         "d.tracker.bump_scrape=", \

@@ -4,10 +4,6 @@
 , installShellFiles
 , writeShellApplication
 , makeWrapper
-
-, rev
-, hash
-
 , lndir
 , coreutils
 , dnsutils
@@ -16,11 +12,15 @@
 , gzip
 , findutils
 , diffutils
+
 , pyrocore
-, rtorrentPSVersion
 , rtorrent
 , rtorrent-magnet
 , rtorrent-config
+
+, version
+, rev
+, hash
 
   # semi-hardcoded settings
 , RT_HOME ? "$HOME/.rtorrent"
@@ -33,13 +33,6 @@
 }:
 
 let
-  pyroPyEnv = pyrocore.passthru.pyEnv;
-
-  rtorrentConfigString = ''
-    # Load pyrocore settings
-    ${pyrocore.passthru.rtorrentConfigString}
-  '';
-
   binPath = [
     coreutils
     lsof
@@ -49,60 +42,49 @@ let
     findutils
     rtorrent
   ];
+  pyroPyEnv = pyrocore.passthru.pyEnv;
 
-  ensurePyroConfigINI = ''
-    ensurePyroConfigINI () {
-
-      local conf=$PYRO_CONFIG_DIR/config.ini
-      local source=${pyroscopeConfig}
-
-      if [[ ! -e $conf ]]; then
-        echo "Writing default pyroscope config.ini to $conf" >&2
-        if [[ -L $conf ]]; then
-          rm -v -- "$conf"
+  setupLocalConfigFiles = ''
+    fixFile() {
+      local target=$1 from=$2
+      if [[ ! -e $target ]] && [[ -L $target ]]; then
+         rm -v -- "$target"
+      elif [[ -e $target ]]; then
+        if ${diffutils}/bin/diff -q "$target" "$from"; then
+           return
+        elif [[ ! -L $target ]]; then
+          echo "warning: file $target differs from default $from" >&2
+          return
         fi
-        ln -ns "$source" "$conf"
-      elif ${diffutils}/bin/diff -q "$conf" "$source"; then
-        :
-      elif [[ -L $conf ]]; then
-        echo "Replacing old pyroscope config.ini with new" >&2
-        mv "$conf" "''${conf}.bak"
-        ln -ns "$source" "$conf"
+        echo "Moving current file $target out of the way to update it." >&2
+        mv -v "$target" "''${target}.bak"
       else
-        echo "warning: pyroscope config at $conf does not match expected $source" >&2
+        mkdir -p "$(dirname -- "$target")"
+      fi
+      ln -vns "$(readlink -f "$from")" "$target"
+    }
+
+    ensurePyroConfigINI () {
+      local conf=''${1:-$PYRO_CONFIG_DIR/config.ini} source=${pyroscopeConfig}
+      fixFile "$conf" "$source"
+    }
+
+    ensureColorSchemes () {
+      local target=''${1:-$PYRO_CONFIG_DIR/color-schemes}
+      local -a sources=(${./color-schemes}/* ${pyrocore}/lib/pyroscope/color-schemes/*)
+      for from in "''${sources[@]}"; do
+        fixFile "$target/$(basename -- "$from")" "$from"
+      done
+
+      local colorsWant=${colorScheme} colorsCurrent colorsFile=$target/.current
+      colorsCurrent=$(cat < "$colorsFile" 2>/dev/null || :)
+      if [[ $colorsWant != "$colorsCurrent" && ! -L $colorsFile ]]; then
+        echo "Setting the current colorscheme to $colorsWant" >&2
+        echo "$colorsWant" > "$colorsFile" || :
       fi
     }
 
     ensurePyroConfigINI
-  '';
-
-  ensureColorSchemes = ''
-    ensureColorSchemes () {
-
-      local dir=$PYRO_CONFIG_DIR/color-schemes
-      local -a srcs=(
-        ${./color-schemes}/*
-        ${pyrocore}/lib/pyroscope/color-schemes/*
-      )
-
-      if [[ ! -e $dir ]]; then
-        mkdir -p "$dir"
-      fi
-
-      local path fname
-      for path in "''${srcs[@]}"; do
-        fname=$(basename -- "$path")
-        if ! [[ -e $dir/$fname ]]; then
-          if [[ -L $dir/$fname ]]; then
-            rm -v -- "$dir/$fname"
-          fi
-          ln -ns "$(readlink -f "$path")" "$dir/$fname"
-        fi
-      done
-
-      echo ${colorScheme} > "$dir/.current" || :
-    }
-
     ensureColorSchemes
   '';
 
@@ -114,10 +96,8 @@ let
       export RT_SOCKET=''${RT_SOCKET-"${RT_SOCKET}"}
       export PYRO_CONFIG_DIR=''${PYRO_CONFIG_DIR-"${PYRO_CONFIG_DIR}"}
       ${lib.optionalString (!isNull RT_DOWNLOAD_PATH) ''export RT_DOWNLOAD_PATH=''${RT_DOWNLOAD_PATH:-"${RT_DOWNLOAD_PATH}"}''}
-
       mkdir -p "$PYRO_CONFIG_DIR"
-      ${ensurePyroConfigINI}
-      ${ensureColorSchemes}
+      ${setupLocalConfigFiles}
       ${lib.fileContents ./start.sh}
     '';
     runtimeInputs = binPath;
@@ -130,7 +110,8 @@ in
 
 stdenv.mkDerivation (fa: {
   pname = "rtorrent-ps";
-  inherit (rtorrent) version;
+
+  version = rtorrent.version + "+ps${version}";
 
   src = fetchFromGitHub {
     owner = "pyroscope";
@@ -182,6 +163,10 @@ stdenv.mkDerivation (fa: {
   '';
 
   passthru = {
-    inherit rtorrentPSVersion rtorrentConfigString pyroPyEnv binPath;
+    inherit pyroPyEnv;
+    inherit binPath;
+    rtorrentPSVersion = version;
   };
+
+  meta = { };
 })

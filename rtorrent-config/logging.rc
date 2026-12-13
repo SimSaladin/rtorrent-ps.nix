@@ -20,7 +20,7 @@ method.insert.simple = pyro._log.xmlrpc.closing, \
 
 # Create a "YYYY-mm-dd-HHMMSS" time stamp
 method.insert.simple = pyro.date_iso.log_stamp, \
-  ((execute.system.capture, "date +%Y-%m-%d-%H%M%S"))
+  ((execute.system_capture, "date +%Y-%m-%d-%H%M%S"))
 
 # String value for the currently used time stamp, changed on rotation
 method.insert = pyro.log_stamp.current, string

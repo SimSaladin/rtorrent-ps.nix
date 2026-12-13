@@ -6,42 +6,63 @@
 let
   inherit (lib) types mkOption;
 
-  pyro-config-py = "${package.pyroPyEnv}/lib/pyroscope/config.py";
-
-  ini = pkgs.formats.ini {
+  # pyroscope config.ini
+  configIniFormat = pkgs.formats.ini {
     listToValue = ls: lib.concatStringsSep "#\n    " ls;
   };
 
-  pyEnv = pkgs.python3.withPackages (ps: [
-    ps.ini2toml
-    ps.tomlkit
-    ps.configupdater
-  ]);
-
-  pyroscopeDefaultConfig = lib.importTOML (pkgs.runCommand "pyroscope-config-toml" { nativeBuildInputs = [ pyEnv ]; } ''
-    ini2toml ${./pyroscope.config.ini} > $out
-  '');
+  pyroscopeDefaultConfig =
+    let
+      pyEnv = pkgs.python3.withPackages (ps: [ ps.ini2toml ps.tomlkit ps.configupdater ]);
+      asTOML = pkgs.runCommand "pyroscope.toml"
+        {
+          nativeBuildInputs = [ pyEnv ];
+        } "ini2toml ${./pyroscope.config.ini} > $out";
+    in
+    lib.importTOML asTOML;
 
   pyroscopeOptions = { config, ... }: {
     options = {
       settings = lib.mkOption {
-        inherit (ini) type;
+        inherit (configIniFormat) type;
         default = { };
+        description = ''
+          Pyroscope settings. This is used to populate the `config.ini` that
+          is pyroscope tools read.
+        '';
+      };
+
+      "config.py" = lib.mkOption {
+        type = types.path;
+        default = package.pyroPyEnv + "/lib/pyroscope/config.py";
+        description = ''
+          Path to the pyroscope config.py to use. By default the default
+          library location is used.
+        '';
       };
 
       "config.ini" = lib.mkOption {
-        type = types.raw;
+        type = types.package;
+        description = ''
+          The final pyroscope INI configuration file (derivation). This should
+          be written to the appropriate location (so that pyroscope tools can
+          find it).
+        '';
       };
     };
 
     config = {
       settings = lib.mkMerge [
+        # Default values set from the shipped template.
         (lib.mapAttrs (_: lib.mapAttrs (_: lib.mkDefault)) pyroscopeDefaultConfig)
+
         {
-          GLOBAL.config_script = pyro-config-py;
+          # Point to the correct config.py
+          GLOBAL.config_script = toString config."config.py";
         }
       ];
-      "config.ini" = ini.generate "config.ini" config.settings;
+
+      "config.ini" = configIniFormat.generate "config.ini" config.settings;
     };
   };
 
@@ -125,80 +146,61 @@ let
   #
   #   "schedule = {name}, {start}, {interval}, {text}"
   #
-  scheduleType = types.submodule (
-    { name ? null
-    , ...
-    }:
-    {
-      options = {
-        name = mkOption {
-          type = types.singleLineStr;
-          default = name;
-          description = "The unique name of this schedule";
-        };
-        start = mkOption {
-          type = intervalType;
-          default = 0;
-          description = "Start time";
-        };
-        interval = mkOption {
-          type = intervalType;
-          default = 0;
-          description = "Run interval";
-        };
-        text = mkOption {
-          type = commandType;
-          description = "The action";
-        };
+  scheduleType = types.submodule ({ name ? null, ... }: {
+    options = {
+      name = mkOption {
+        type = types.singleLineStr;
+        default = name;
+        description = "The unique name of this schedule";
       };
-      config = { };
-    }
+      start = mkOption {
+        type = intervalType;
+        default = 0;
+        description = "Start time";
+      };
+      interval = mkOption {
+        type = intervalType;
+        default = 0;
+        description = "Run interval";
+      };
+      text = mkOption {
+        type = commandType;
+        description = "The action";
+      };
+    };
+    config = { };
+  }
   );
 
   # Watch directory specification
   #
   #  directory.watch.{type} = {path}, {expr}
   #
-  watchDirectoryType = types.submodule (
-    { name, ... }: {
-      options = {
-        type = mkOption {
-          type = types.enum [
-            "added"
-            "ready"
-          ];
-        };
-        path = mkOption {
-          type = types.singleLineStr;
-          default = name;
-          description = "The path to watch";
-        };
-        expr = mkOption {
-          type = commandType;
-          description = "The action to perform on added file.";
-        };
+  watchDirectoryType = types.submodule ({ name, ... }: {
+    options = {
+      type = mkOption {
+        type = types.enum [ "added" "ready" ];
       };
-      config = { };
-    }
-  );
+      path = mkOption {
+        type = types.singleLineStr;
+        default = name;
+        description = "The path to watch";
+      };
+      expr = mkOption {
+        type = commandType;
+        description = "The action to perform on added file.";
+      };
+    };
+    config = { };
+  });
 
   simpleNestedSettingsType =
     with types;
     let
-      base =
-        inner:
-        oneOf [
-          bool
-          int
-          str
-          (lazyAttrsOf inner)
-        ];
+      base = inner: oneOf [ bool int str (lazyAttrsOf inner) ];
       nest = base nest;
     in
-    lazyAttrsOf nest
-    // {
-      inherit (base raw) description; # To avoid infinite recursion
-    };
+    lazyAttrsOf nest // { inherit (base raw) description; /* To avoid infinite recursion */ };
 
   setsPathOption =
     path:
@@ -213,13 +215,10 @@ let
       }
       // lib.removeAttrs attrs [ "type" ];
     in
-    if path == [ ] then
-      mkOption args
-    else
-      mkOption {
-        type = with types; nullOr (coercedTo args.type (lib.setAttrByPath path) setOptionType);
-        inherit (args) description;
-      };
+    mkOption (if path == [ ] then args else {
+      type = with types; nullOr (coercedTo args.type (lib.setAttrByPath path) setOptionType);
+      inherit (args) description;
+    });
 
   fmtNestedSettings =
     cfgas:
@@ -237,72 +236,36 @@ let
             value = if lib.isAttrs as then as._value else as;
           };
     in
-    lib.concatMapStringsSep "\n"
-      (
-        { option ? ""
-        , value ? ""
-        ,
-        }:
-        "${option} = ${fmtValue value}"
-      )
-      (go [ ] cfgas);
+    lib.concatMapStringsSep "\n" ({ option ? "", value ? "" }: "${option} = ${fmtValue value}") (go [ ] cfgas);
 
   fmtValue =
     val:
-    if lib.isBool val then
-      if val then "yes" else "no"
-    else if lib.isStringLike val || lib.isInt val || lib.isFloat val then
-      toString val
-    else
-      builtins.throw "unhandled type: ${lib.typeOf val}";
+    if lib.isBool val then if val then "yes" else "no"
+    else if lib.isStringLike val || lib.isInt val || lib.isFloat val then toString val
+    else builtins.throw "unhandled type: ${lib.typeOf val}";
 
   fmtMethodType =
     main: attrs:
-    let
-      f = x: lib.optional (attrs.${x} or false) x;
-    in
+    let f = x: lib.optional (attrs.${x} or false) x; in
     lib.concatStringsSep "|" ([ main ] ++ f "rlookup" ++ f "const" ++ f "static" ++ f "private");
 
-  fmtMethod =
-    x@{ name
-    , kind
-    , text ? null
-    , ...
-    }:
-    ''
-      method.insert = ${name}, ${fmtMethodType kind x}${lib.optionalString (text != null) ", ${text}"}
-    '';
+  fmtMethod = x@{ name, kind, text ? null, ... }: ''
+    method.insert = ${name}, ${fmtMethodType kind x}${lib.optionalString (text != null) ", ${text}"}
+  '';
 
-  fmtSchedule =
-    { name
-    , start
-    , interval
-    , text
-    ,
-    }:
-    ''
-      schedule = ${name}, ${fmtValue start}, ${fmtValue interval}, ${text}
-    '';
+  fmtSchedule = { name, start, interval, text, }: ''
+    schedule = ${name}, ${fmtValue start}, ${fmtValue interval}, ${text}
+  '';
 
-  fmtDirectoryWatch =
-    { path
-    , type
-    , expr
-    ,
-    }:
-    ''
-      branch = (os.path.exists,"${path}"), ((directory.watch.${type}, "${path}", ${expr}))
-    '';
+  fmtDirectoryWatch = { path, type, expr, }: ''
+    branch = (os.path.exists,"${path}"), ((directory.watch.${type}, "${path}", ${expr}))
+  '';
 
-  slotsOption =
-    as:
-    setsPathOption [ "set" ] (
-      {
-        type = types.ints.positive;
-        description = "Set the number of min/max slots";
-      }
-      // as
-    );
+  slotsOption = as:
+    setsPathOption [ "set" ] ({
+      type = types.ints.positive;
+      description = "Set the number of min/max slots";
+    } // as);
 
   setValue = path: v: {
     _key = path;
@@ -312,6 +275,7 @@ let
 in
 {
   freeformType = simpleNestedSettingsType;
+
   options = {
     network = {
       listen.port = lib.mkOption {
@@ -371,6 +335,7 @@ in
         type = types.int;
       };
     };
+
     ratio = {
       #enable =
       #ratio.min = setsPathOption ["set"] { type = types.int; };
@@ -475,12 +440,7 @@ in
     };
 
     keys.layout = setsPathOption [ "set" ] {
-      type = types.enum [
-        "qwerty"
-        "azerty"
-        "qwertz"
-        "dvorak"
-      ];
+      type = types.enum [ "qwerty" "azerty" "qwertz" "dvorak" ];
       description = ''
         Set keymap according to a layout. Available options: qwerty|azerty|qwertz|dvorak
       '';
@@ -490,26 +450,11 @@ in
       type = types.bool;
     };
 
-    # "handshake_require stream_prefer" ];
     protocol.encryption = setsPathOption [ "set" ] {
+      # "handshake_require stream_prefer" ];
       type =
-        let
-          base = [
-            "deny"
-            "allow"
-            "prefer"
-            "require"
-          ];
-        in
-        types.enum (
-          base
-          ++ lib.map (x: "handshake_${x.handshake},stream_${x.stream}") (
-            lib.cartesianProduct {
-              handshake = base;
-              stream = base;
-            }
-          )
-        );
+        let base = [ "deny" "allow" "prefer" "require" ]; in
+        types.enum (base ++ lib.map (x: "handshake_${x.handshake},stream_${x.stream}") (lib.cartesianProduct { handshake = base; stream = base; }));
     };
 
     pieces = {
@@ -526,11 +471,7 @@ in
       };
       preload = {
         type = setsPathOption [ "set" ] {
-          type = types.enum [
-            0
-            1
-            2
-          ];
+          type = types.enum [ 0 1 2 ];
           description = ''
             0 = off
 
@@ -543,12 +484,8 @@ in
             pieces.preload.min_rate.set = 5120
           '';
         };
-        min_rate = setsPathOption [ "set" ] {
-          type = rateType;
-        };
-        min_size = setsPathOption [ "set" ] {
-          type = sizeType;
-        };
+        min_rate = setsPathOption [ "set" ] { type = rateType; };
+        min_size = setsPathOption [ "set" ] { type = sizeType; };
       };
     };
 
@@ -630,7 +567,9 @@ in
     #network.listen.port = lib.mkDefault { range = "61000-62000"; };
     network.http.dns_cache_timeout = lib.mkDefault 25;
     network.prefer.ipv6.set = lib.mkDefault true;
+
     protocol.pex = lib.mkDefault true;
+
     system = {
       file.allocate = lib.mkDefault true;
       files = {
@@ -640,7 +579,9 @@ in
       };
       umask = lib.mkDefault "0027";
     };
+
     trackers.numwant = lib.mkDefault 80;
+
     throttle = {
       min_peers.normal = lib.mkDefault 20;
       max_peers.normal = lib.mkDefault 60;
@@ -653,6 +594,7 @@ in
     };
 
     keys.layout = lib.mkDefault "dvorak";
+
     ui.input.history.size.set = lib.mkDefault 2000;
     ui.focus.page_size.set = lib.mkDefault 0;
     #ui.keymap.style.set  = "vi";

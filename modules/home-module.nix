@@ -17,30 +17,31 @@ in
 
   config = lib.mkMerge [
     (mkIf programCfg.enable {
+      home = {
+        packages = [ programCfg.finalPackage ];
+
+        # XXX only works when baseDir is under home!
+        file."${
+          builtins.replaceStrings [ "${config.home.homeDirectory}/" ] [ "" ] programCfg.baseDir
+        }/_rtlocal.rc" =
+          {
+            enable = programCfg.settings.generatedConfig != "";
+            text = programCfg.settings.generatedConfig;
+          };
+
+        # XXX only works when baseDir is under home!
+        file."${
+          builtins.replaceStrings [ "${config.home.homeDirectory}/" ] [ "" ] programCfg.baseDir
+        }/pyroscope/config.ini" =
+          {
+            enable = programCfg.settings.pyroscope."config.ini" != "";
+            source = programCfg.settings.pyroscope."config.ini";
+          };
+      };
 
       programs.rtorrent-ps = {
         baseDir = "${config.home.homeDirectory}/.rtorrent";
       };
-
-      home.packages = [ programCfg.finalPackage ];
-
-      # XXX only works when baseDir is under home!
-      home.file."${
-        builtins.replaceStrings [ "${config.home.homeDirectory}/" ] [ "" ] programCfg.baseDir
-      }/_rtlocal.rc" =
-        {
-          enable = programCfg.settings.generatedConfig != "";
-          text = programCfg.settings.generatedConfig;
-        };
-
-      # XXX only works when baseDir is under home!
-      home.file."${
-        builtins.replaceStrings [ "${config.home.homeDirectory}/" ] [ "" ] programCfg.baseDir
-      }/pyroscope/config.ini" =
-        {
-          enable = programCfg.settings.pyroscope."config.ini" != "";
-          source = programCfg.settings.pyroscope."config.ini";
-        };
 
       xdg.desktopEntries.rtorrent-magnet = {
         name = "rtorrent-magnet";
@@ -53,17 +54,12 @@ in
       xdg.mimeApps.defaultApplications."x-schema-handler/magnet" = [ "rtorrent-magnet.desktop" ];
     })
 
-    (
-      # XXX why these needed when not even enabling the service??
-      mkIf (!serviceCfg.enable) {
-        services.rtorrent-ps = {
-          scgiLocal = "/run/user/${toString config.home.uid}/rtorrent-ps/scgi.sock";
-        };
-      }
-    )
+    # XXX why these needed when not even enabling the service??
+    (mkIf (!serviceCfg.enable) {
+      services.rtorrent-ps.scgiLocal = "/run/user/${toString config.home.uid}/rtorrent-ps/scgi.sock";
+    })
 
     (mkIf serviceCfg.enable {
-
       home.packages = lib.optional serviceCfg.tmux.enable serviceCfg.nix-support.rtorrent-attach;
 
       services.rtorrent-ps = {
@@ -74,9 +70,7 @@ in
 
       systemd.user.sockets = lib.mkIf serviceCfg.enableSocketActivation {
         rtorrent-ps = {
-          Socket = {
-            ListenStreams = [ serviceCfg.scgiLocal ];
-          };
+          Socket.ListenStreams = [ serviceCfg.scgiLocal ];
           Install.WantedBy = [ "sockets.target" ];
         };
       };
@@ -105,8 +99,7 @@ in
       }
       // lib.optionalAttrs (!serviceCfg.enableSocketActivation) {
         Install.WantedBy = [ "default.target" ];
-      }
-      ;
+      };
     })
   ];
 }

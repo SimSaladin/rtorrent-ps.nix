@@ -1,12 +1,52 @@
 # vim:ft=rtorrent
 
 # Methods for recognizing your public IPv4 address.
-method.insert.simple = myip.opendns.ipv4,   ((execute.system.capture, "dig -4 +short A    myip.opendns.com @resolver2.opendns.com"))
-method.insert.simple = myip.opendns.ipv6,   ((execute.system.capture, "dig -6 +short AAAA myip.opendns.com @resolver2.opendns.com"))
-method.insert.simple = myip.google.ipv4,    ((execute.system.capture, "eval printf %s \"$(dig -4 TXT +short o-o.myaddr.l.google.com @ns1.google.com)\""))
-method.insert.simple = myip.google.ipv6,    ((execute.system.capture, "eval printf %s \"$(dig -6 TXT +short o-o.myaddr.l.google.com @ns1.google.com)\""))
-method.insert.simple = myip.icanhazip.ipv4, ((execute.system.capture, "curl -4fsSN https://icanhazip.com"))
-method.insert.simple = myip.icanhazip.ipv6, ((execute.system.capture, "curl -6fsSN https://icanhazip.com"))
+
+# DNS (OpenDNS); resolver[1-4].opendns.com
+#
+# myip.opendns.ipv4 = [N] where N = 1 ... 4
+# myip.opendns.ipv6 = [N] where N = 1 ... 4
+#
+method.insert.simple = myip.opendns.ipv4, ((do, \
+  {(string.strip, (execute.capture, dig, -4, A, +short, myip.opendns.com, \
+    (cat, @resolver, (if, (string.equals, (argument.0), "", placeholder.0), 1, (argument.0)), .opendns.com) \
+  ))}))
+
+method.insert.simple = myip.opendns.ipv6, ((do, \
+  {(string.strip, (execute.capture, dig, -6, AAAA, +short, myip.opendns.com, \
+    (cat, @resolver, (if, (string.equals, (argument.0), "", placeholder.0), 1, (argument.0)), .opendns.com) \
+  ))}))
+
+# DNS (Google); ns[1-4].google.com
+#
+# myip.google.ipv4 = [N] where N = 1 ... 4
+# myip.google.ipv6 = [N] where N = 1 ... 4
+#
+method.insert.simple = myip.google.ipv4, ((do, \
+  {(string.strip, (string.replace, (execute.capture, dig, -4, TXT, +short, o-o.myaddr.l.google.com, \
+    (cat, @ns, (if, (string.equals, (argument.0), "", placeholder.0), 1, (argument.0)), .google.com)), \
+    {"\"", ""}) )}))
+
+method.insert.simple = myip.google.ipv6, ((do, \
+  {(string.strip, (string.replace, (execute.capture, dig, -6, TXT, +short, o-o.myaddr.l.google.com, \
+    (cat, @ns, (if, (string.equals, (argument.0), "", placeholder.0), 1, (argument.0)), .google.com)), \
+    {"\"", ""}) )}))
+
+# HTTP (icanhazip.com)
+method.insert.simple = myip.icanhazip.ipv4, ((string.strip, ((execute.capture, curl, -4fsSN, "https://icanhazip.com"))))
+method.insert.simple = myip.icanhazip.ipv6, ((string.strip, ((execute.capture, curl, -6fsSN, "https://icanhazip.com"))))
+
+
+# Example usage: myip.update.ipv4 = (myip.opendns.ipv4, 1)
+method.insert.simple = myip.update.ipv4, ((do, \
+  {(branch, (not, (string.equals, (argument.0), "", (network.local_address.ipv4))), \
+    ((network.local_address.ipv4.set, (argument.0))) \
+  )}))
+# Example usage: myip.update.ipv6 = (myip.opendns.ipv6, 1)
+method.insert.simple = myip.update.ipv6, ((do, \
+  {(branch, (not, (string.equals, (argument.0), "", (network.local_address.ipv6))), \
+    ((network.local_address.ipv6.set, (argument.0))) \
+  )}))
 
 # Set (or update) the local (advertised) IP address.
 # - You can use one of the methods described above to achieve this.
@@ -17,19 +57,5 @@ method.insert.simple = myip.icanhazip.ipv6, ((execute.system.capture, "curl -6fs
 #   Firewalls must also allow traffic to the relevant ports.
 # - See also discussion an <https://github.com/rakshasa/rtorrent/issues/731>
 #
-#schedule = local_address.ipv4, 0, 300, ((network.local_address.ipv4.set, ((myip.opendns.ipv4))))
-#schedule = local_address.ipv6, 0, 300, ((network.local_address.ipv6.set, ((myip.opendns.ipv6))))
-
-method.insert.simple = myip.update.ipv4, \
-  ((do, {(branch, (or, \
-    (string.equals, (argument.0), ""), \
-    (string.equals, (argument.0), (network.local_address.ipv4))), \
-  ((false)), \
-  ((network.local_address.ipv4.set, (argument.0))))}))
-
-method.insert.simple = myip.update.ipv6, \
-  ((do, {(branch, (or, \
-    (string.equals, (argument.0), ""), \
-    (string.equals, (argument.0), (network.local_address.ipv6))), \
-  ((false)), \
-  ((network.local_address.ipv6.set, (argument.0))))}))
+#schedule = local_address.ipv4, 0, 300, ((network.local_address.ipv4.set, ((myip.opendns.ipv4, 1))))
+#schedule = local_address.ipv6, 0, 300, ((network.local_address.ipv6.set, ((myip.opendns.ipv6, 1))))

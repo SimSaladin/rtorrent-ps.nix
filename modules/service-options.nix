@@ -35,16 +35,15 @@ let
     tmuxRun = "${lib.getExe pkgs.tmux} -2uS ${cfg.tmux.socketPath} -f ${support.tmuxConfig}";
 
     # For allowing access to other users...
-    mkACLs =
-      perms:
-      lib.concatStringsSep "," (
-        lib.map (u: "u:${u}:${perms}") cfg.tmux.allowedUsers
-        ++ lib.map (g: "g:${g}:${perms}") cfg.tmux.allowedGroups
-      );
+    mkACLs = perms: lib.concatStringsSep "," (
+      lib.map (u: "u:${u}:${perms}") cfg.tmux.allowedUsers ++
+      lib.map (g: "g:${g}:${perms}") cfg.tmux.allowedGroups
+    );
+
     # For allowing access to other users...
     tmuxServerAccess = lib.concatStringsSep "\n" (
-      lib.map (u: "server-access -a ${u}") cfg.tmux.allowedUsers
-      ++ lib.map (g: "server-access -ag ${g}") cfg.tmux.allowedGroups
+      lib.map (u: "server-access -a ${u}") cfg.tmux.allowedUsers ++
+      lib.map (g: "server-access -ag ${g}") cfg.tmux.allowedGroups
     );
 
     # this is meant to be run by a tmux process that was started as the
@@ -61,15 +60,9 @@ let
       capture-pane -pJ -S -
       ${lib.optionalString (support.tmuxServerAccess != "") ''
         ${support.tmuxServerAccess}
-        run-shell -E '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${
-          lib.escapeShellArgs [ (support.mkACLs "rw") cfg.tmux.socketPath ]
-        }
-        run-shell -Ebd 1 '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${
-          lib.escapeShellArgs [ (support.mkACLs "rx") cfg.stateDir ]
-        }
-        run-shell -Ebd 1 '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${
-          lib.escapeShellArgs [ (support.mkACLs "rw") cfg.scgiLocal ]
-        }
+        run-shell -E     '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${lib.escapeShellArgs [ (support.mkACLs "rw") cfg.tmux.socketPath]}
+        run-shell -Ebd 1 '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${lib.escapeShellArgs [ (support.mkACLs "rx") cfg.stateDir]}
+        run-shell -Ebd 1 '${pkgs.acl}/bin/setfacl -m #{q:1} #{q:2}' ${lib.escapeShellArgs [ (support.mkACLs "rw") cfg.scgiLocal]}
       ''}
       display-message -p -d 1 "Service process launched in tmux window"
       list-windows
@@ -82,13 +75,12 @@ let
     # or allowedGroups options in this module.
     rtorrent-attach = pkgs.writeShellApplication {
       name = "rtorrent-attach";
-      text = ''
-        exec ${support.tmuxRun} -N attach -t ${cfg.tmux.session}
-      '';
+      text = "exec ${support.tmuxRun} -N attach -t ${cfg.tmux.session}";
     };
 
     # Used for journal log plumbing in tmux mode...
     logFIFO = "${cfg.stateDir}/.logfifo";
+
     # This too
     sdServiceLog = pkgs.writeShellScript "service-log" ''
       exec >>${support.logFIFO}
@@ -97,7 +89,7 @@ let
     '';
 
     # The script to run as systemd service ExecStart= for the tmux mode.
-    tmuxStartScript = pkgs.writeShellScript "rtorrent-ps-start" ''
+    tmuxktartScript = pkgs.writeShellScript "rtorrent-ps-start" ''
       set -e
       if [[ -e ${support.logFIFO} ]]; then
         ${lib.getExe' pkgs.coreutils "rm"} ${support.logFIFO}
@@ -162,10 +154,9 @@ let
       ];
       UMask = "0077";
     }
-    //
 
     # Parts for tmux mode only
-    lib.optionalAttrs cfg.tmux.enable {
+    // lib.optionalAttrs cfg.tmux.enable {
       Type = "notify";
       # prevent creating scope units so that sd-notify can work.
       # XXX: maybe a build of systemd that doesn't use cgroups is better
@@ -180,10 +171,9 @@ let
       ExecStop = support.tmuxStopScript;
       BindLogSockets = true;
     }
-    //
 
     # For daemon (headless) mode only
-    lib.optionalAttrs cfg.daemon {
+    // lib.optionalAttrs cfg.daemon {
       ExecStart = pkgs.writeShellScript "rtorrent-ps-start" ''
         RT_START_EXEC=1 exec ${lib.getExe' rtorrent-ps "rtorrent-ps"} ${lib.escapeShellArgs cfg.arguments} "$@"
       '';
@@ -193,7 +183,6 @@ let
 in
 {
   options.services.rtorrent-ps = {
-
     enable = lib.mkEnableOption "rTorrent-PS";
 
     daemon = lib.mkEnableOption "Run in daemon mode (without curses UI)";
@@ -307,52 +296,53 @@ in
     };
   };
 
-  config = lib.mkMerge [
+  config = {
+    assertions = [{
+      assertion = cfg.enableSocketActivation -> cfg.daemon;
+      message = "socket activation may only be used in daemon mode";
+    }];
 
-    {
-      assertions = [
-        {
-          assertion = cfg.enableSocketActivation -> cfg.daemon;
-          message = "socket activation may only be used in daemon mode";
-        }
+    services.rtorrent-ps = {
+      nix-support = support; # XXX
+
+      arguments = lib.mkMerge [
+        # Ignore any unmanaged user rtorrent.rc if there happens to be one
+        (lib.mkBefore [ "-n" ])
+
+        # Set daemon mode on
+        (lib.optional cfg.daemon "-osystem.daemon.set=1")
+        (lib.optional cfg.enableSocketActivation "-onetwork.scgi.open_systemd=")
+
+        # Append service config file if we have one
+        #(lib.optional (cfg.configFile != null) (lib.mkAfter ("-oimport=" + toString cfg.configFile)))
+        (lib.optional (cfg.configFile != null) (
+          lib.mkAfter "-oimport=${cfg.configFile}"
+        ))
       ];
 
-      services.rtorrent-ps = {
-        nix-support = support; # XXX
-        environment = {
-          PATH = lib.makeSearchPath "bin" support.servicePath;
-          RT_HOME = cfg.stateDir;
-          RT_SOCKET = cfg.scgiLocal;
-          RT_PIDFILE = "%t/rtorrent-ps/rtorrent.pid";
-          ${if cfg.enableSocketActivation then "RT_SYSTEMD_RPC" else null} = "1";
-        };
-        arguments = lib.mkMerge [
-          # Ignore any unmanaged user rtorrent.rc if there happens to be one
-          (lib.mkBefore [ "-n" ])
-          # Set daemon mode on
-          (lib.optional cfg.daemon "-osystem.daemon.set=1")
-          (lib.optional cfg.enableSocketActivation "-onetwork.scgi.open_systemd=")
-          # Append service config file if we have one
-          (lib.optional (cfg.configFile != null) (lib.mkAfter "-oimport=${cfg.configFile}"))
-        ];
-        configFile = lib.mkIf (programCfg.settings.generatedConfig != "") (
-          pkgs.writeTextFile {
-            name = "rtorrent.rc";
-            text = programCfg.settings.generatedConfig;
-          }
-        );
-        tmux.settings = ''
-          set -g exit-empty off
-          set -g aggressive-resize on
-          set-hook -g command-error {
-            run-shell "${support.sdServiceLog} echo #{hook}"
-          }
-          set-hook -g pane-died {
-            run-shell -E "${support.sdServiceLog} echo #{hook}/#{q:hook_pane}:; tmux capture-pane -pJ -t #{q:hook_pane} -S - | ${lib.getExe pkgs.gnused} -z 's/\n\\\s*\n/\n/g' | ${support.sdServiceLog}"
-          }
-        '';
+      environment = {
+        PATH = lib.makeSearchPath "bin" support.servicePath;
+        RT_HOME = cfg.stateDir;
+        RT_SOCKET = cfg.scgiLocal;
+        RT_PIDFILE = "%t/rtorrent-ps/rtorrent.pid";
+        ${if cfg.enableSocketActivation then "RT_SYSTEMD_RPC" else null} = "1";
       };
-    }
 
-  ];
+      configFile = lib.mkIf (programCfg.settings.generatedConfig != "") (pkgs.writeTextFile {
+        name = "rtorrent.rc";
+        text = programCfg.settings.generatedConfig;
+      });
+
+      tmux.settings = ''
+        set -g exit-empty off
+        set -g aggressive-resize on
+        set-hook -g command-error {
+          run-shell "${support.sdServiceLog} echo #{hook}"
+        }
+        set-hook -g pane-died {
+          run-shell -E "${support.sdServiceLog} echo #{hook}/#{q:hook_pane}:; tmux capture-pane -pJ -t #{q:hook_pane} -S - | ${lib.getExe pkgs.gnused} -z 's/\n\\\s*\n/\n/g' | ${support.sdServiceLog}"
+        }
+      '';
+    };
+  };
 }

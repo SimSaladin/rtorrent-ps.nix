@@ -15,35 +15,43 @@ method.insert.simple = execute.system, \
   ((execute.throw, sh, -c, --, ((argument.0)), -, \
   ((argument.1)), ((argument.2)), ((argument.3))))
 
-method.insert.simple = execute.system.nothrow, \
+method.insert.simple = execute.system_nothrow, \
   ((execute.nothrow, sh, -c, --, ((argument.0)), -, \
+  ((argument.1)), ((argument.2)), ((argument.3))))
+
+method.insert.simple = execute.system.bg, \
+  ((execute.throw.bg, sh, -c, --, ((argument.0)), -, \
+  ((argument.1)), ((argument.2)), ((argument.3))))
+
+method.insert.simple = execute.system_nothrow.bg, \
+  ((execute.nothrow.bg, sh, -c, --, ((argument.0)), -, \
   ((argument.1)), ((argument.2)), ((argument.3))))
 
 # Like execute.capture, but takes a shell command to run instead.
 # Usage:
-#   execute.system.capture = <script>[, <pos-arg-1>[, <pos-arg-2>[, <pos-arg-3>]]]
+#   execute.system_capture = <script>[, <pos-arg-1>[, <pos-arg-2>[, <pos-arg-3>]]]
 # Example usage:
-#   execute.system.capture = "echo $HOME; ls -l ~/.config"
+#   execute.system_capture = "echo $HOME; ls -l ~/.config"
 # This variant also strips any trailing whitespace from standard output as
 # shells usually do by default.
-method.insert.simple = execute.system.capture, ((string.rstrip, \
+method.insert.simple = execute.system_capture, ((string.rstrip, \
   ((execute.capture, sh, -c, --, ((argument.0)), -, \
   ((argument.1)), ((argument.2)), ((argument.3))))))
 
 # Like execute.capture_nothrow but with the same changes as apply to
-# 'execute.system.capture' above.
-method.insert.simple = execute.system.capture_nothrow, ((string.rstrip, \
+# 'execute.system_capture' above.
+method.insert.simple = execute.system_capture_nothrow, ((string.rstrip, \
   ((execute.capture_nothrow, sh, -c, --, ((argument.0)), -, \
   ((argument.1)), ((argument.2)), ((argument.3))))))
 
 # os.path.exists = <path> >> bool (0 or 1)
 #   Check if <<path>> exists.
 method.insert.simple = os.path.exists, ((string.equals, 0, \
-  ((execute.system.capture, "test -e \"$1\"; echo $?", ((argument.0))))))
+  ((execute.system_capture, "test -e \"$1\"; echo $?", ((argument.0))))))
 
 # check if path is a readable file
 method.insert.simple = os.path.readable, ((string.equals, 0, \
-  ((execute.system.capture, "test -r \"$1\"; echo $?", ((argument.0))))))
+  ((execute.system_capture, "test -r \"$1\"; echo $?", ((argument.0))))))
 
 # Attempt to import the argument when it's a file
 method.insert.simple = try_import.if_exists, ((do, \
@@ -51,6 +59,6 @@ method.insert.simple = try_import.if_exists, ((do, \
 
 # Takes a path to a torrent file. If it exists, loads and starts it.
 method.insert.simple = load.start_verbose.if_exists, ((do, \
-  {(branch, (and, (string.endswith, (argument.0), ".torrent"), \
+  {(branch, (and, (string.ends_with, (argument.0), ".torrent"), \
                   (os.path.exists, (argument.0))), \
      ((load.start_verbose, (argument.0))) )}))

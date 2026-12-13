@@ -10,6 +10,7 @@
     nixpkgs2111.url = "github:NixOS/nixpkgs/nixos-21.11";
 
     flake-utils-plus.url = "github:gytis-ivaskevicius/flake-utils-plus";
+
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -37,11 +38,12 @@
     in
     mkFlake {
       inherit self inputs;
-      supportedSystems = lib.subtractLists [ "x86_64-darwin" ] defaultSystems;
+      supportedSystems = lib.subtractLists [ "x86_64-darwin" "aarch64-darwin" ] defaultSystems;
 
       #debug = true;
 
       channels.nixpkgs.overlaysBuilder = channels: [
+        # XXX duplicated
         (_: _: { pkgs2111 = channels.nixpkgs2111; })
         self.overlays.default
       ];
@@ -55,87 +57,79 @@
         let
           pkgs = channels.nixpkgs;
           inherit (pkgs.stdenv.hostPlatform) system;
-
-          inherit (self.checks.${system}.pre-commit-check) shellHook enabledPackages;
+          inherit (self.checks.${system}) pre-commit-check;
         in
         {
+          packages = flattenTree pkgs.rtorrentPS // {
+            default = self.packages.${system}."rtorrent-ps/latest";
+          };
+          devShells.default = pkgs.mkShell {
+            inherit (pre-commit-check) shellHook;
+            buildInputs = pre-commit-check.enabledPackages;
+          };
           legacyPackages = {
             inherit (pkgs) rtorrentPS;
           };
 
-          packages = flattenTree pkgs.rtorrentPS // {
-            default = self.packages.${system}."rtorrent-ps/latest";
+          checks = {
+            pre-commit-check = inputs.git-hooks.lib.${system}.run {
+              src = ./.;
+              hooks = {
+                #nixfmt.enable = true;
+                deadnix.enable = true;
+                nixpkgs-fmt.enable = true;
+                beautysh.enable = true;
+                shellcheck.enable = true;
+              };
+            };
+          } // import ./tests {
+            inherit self pkgs;
+            inherit (inputs) home-manager;
           };
 
           formatter =
-            let
-              pre-commit = self.checks.${system}.pre-commit-check;
-              inherit (pre-commit.config) package configFile;
-            in
+            let inherit (self.checks.${system}.pre-commit-check.config) package configFile; in
             pkgs.writeShellScriptBin "formatter" ''
               ${lib.getExe package} run --all-files --config ${configFile}
             '';
-
-          devShells.default = pkgs.mkShell {
-            inherit shellHook;
-            buildInputs = enabledPackages;
-          };
-
-          checks =
-            import ./tests
-              {
-                inherit self pkgs;
-                inherit (inputs) home-manager;
-              }
-            // {
-              pre-commit-check = inputs.git-hooks.lib.${system}.run {
-                src = ./.;
-                hooks = {
-                  #nixfmt.enable = true;
-                  deadnix.enable = true;
-                  nixpkgs-fmt.enable = true;
-                  beautysh.enable = true;
-                  shellcheck.enable = true;
-                };
-              };
-            };
         };
 
       overlays = {
+
+        default = lib.composeManyExtensions [
+          self.overlays.python2
+          self.overlays.pkgs-generic
+          self.overlays.rtorrent-ps
+        ];
+
         rtorrent-ps = final: _: {
           rtorrentPS = final.callPackage ./packages.nix { };
           rtorrent-ps = final.rtorrentPS.rtorrent-ps.latest;
         };
-        python2-available = _: prev: {
+
+        python2 = _: prev: {
           pkgs2111 = import inputs.nixpkgs2111 {
             inherit (prev.stdenv.hostPlatform) system;
             config = nixpkgs2111-config;
           };
         };
+
         pkgs-generic = final: prev: {
           # C/C++: Force generic GCC to avoid segfaults with unstable features.
           pkgsGeneric =
-            let
-              isGenericSystem =
-                sys: (sys.isx86_64 && sys.gcc ? arch) -> sys.gcc.arch == "x86-64" || sys.gcc.arch == "generic";
-
-              makeGenericSystem = sys: if sys.isx86_64 then lib.systems.elaborate sys.system else sys;
-            in
-              prev.pkgsGeneric or (
-                if isGenericSystem final.stdenv.hostPlatform then
-                  final
-                else
-                  import prev.path {
-                    inherit (final) config overlays;
-                    localSystem = makeGenericSystem final.stdenv.hostPlatform;
-                  }
-              );
+            prev.pkgsGeneric or (
+              let
+                inherit (final.stdenv) hostPlatform;
+                arch = hostPlatform.gcc.arch or "generic";
+              in
+              if arch == "generic" || (hostPlatform.isx86_64 && arch == "x86-64") then final
+              else
+                import final.path {
+                  inherit (final) config overlays;
+                  localSystem = if hostPlatform.isx86_64 then lib.systems.elaborate hostPlatform.system else hostPlatform;
+                }
+            );
         };
-        default = lib.composeManyExtensions [
-          self.overlays.python2-available
-          self.overlays.pkgs-generic
-          self.overlays.rtorrent-ps
-        ];
       };
 
       nixosModules.default = ./modules/nixos-module.nix;

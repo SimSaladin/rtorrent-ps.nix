@@ -4,6 +4,10 @@
 , pkg-config
 , installShellFiles
 
+, getVersionOf
+, saveCommitInfo
+, retrieveCommitInfo
+
 , libtool
 , autoconf
 , autoconf-archive
@@ -27,44 +31,47 @@
 , hash ? ""
 
 , libtorrent
-, rtorrentPSVersion
+  #, rtorrentPSVersion
+
+, withAutoreconfHook ? true
 , withAutoconfArchive ? !withAutoreconfHook
-, withAutoreconfHook ? false
 , enableDebug ? false
 , enableShared ? true
 , enableStatic ? false
 , withLua ? lib.versionAtLeast version "0.16"
-, enableSystemd ? false
+, enableSystemd ? stdenv.hostPlatform.isLinux && lib.versionAtLeast version "0.16"
 , # better unicode support via tinyxml2
   withTinyxml2 ? true
-, patches ? [ ]
-, files ? { }
+, c-aresSupport ? true
 }:
-
-assert withLua -> lua != null;
-
-# compiling with non-generic optimizations results in segfaults for some
-# reason.
-assert stdenv.hostPlatform.isx86_64 -> stdenv.hostPlatform.gcc.arch or "x86-64" == "x86-64";
 
 let
   # Supposedly fixes freezes with TCP trackers
   # https://github.com/rakshasa/rtorrent/issues/180
-  curl-c-ares = curl.override { c-aresSupport = true; };
+  curl-c-ares = curl.override { inherit c-aresSupport; };
 in
+
+# compiling with non-generic optimizations results in segfaults for some
+  # reason.
+assert stdenv.hostPlatform.isx86_64 -> stdenv.hostPlatform.gcc.arch or "x86-64" == "x86-64";
+
+assert withLua -> lua != null;
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "rtorrent";
-  version = (
-    if !isNull version then version else
-    libtorrent.version +
-      lib.optionalString (rev != "v${version}") "+g${lib.substring 0 7 rev}"
-  ) + "+PS${rtorrentPSVersion}";
+
+  version = getVersionOf finalAttrs.finalPackage {
+    inherit version;
+    suffix = lib.optionalString (libtorrent.version != version) "+lt${libtorrent.version}";
+    #+ "+ps${rtorrentPSVersion}";
+  };
+
   src = fetchFromGitHub {
     repo = "rtorrent";
     inherit rev hash owner;
+    leaveDotGit = true;
+    postFetch = saveCommitInfo { };
   };
-  inherit patches;
 
   configureFlags = [ "--disable-dependency-tracking" ]
     ++ lib.optional enableShared "--enable-shared"
@@ -98,22 +105,9 @@ stdenv.mkDerivation (finalAttrs: {
     installShellFiles
   ]
   ++ lib.optional withAutoreconfHook autoreconfHook
-  ++ lib.optionals (!withAutoreconfHook) [
-    autoconf
-    automake
-  ]
+  ++ lib.optionals (!withAutoreconfHook) [ autoconf automake ]
   ++ lib.optional withAutoconfArchive autoconf-archive;
 
-  dontStrip = enableDebug;
-
-  env = {
-    # TODO clarify why this is needed
-    RT_VERSION = lib.head (
-      lib.match "([0-9.]+).*" (lib.versions.pad 3 finalAttrs.finalPackage.version)
-    );
-  };
-
-  postUnpack = lib.concatMapAttrsStringSep "\n" (n: v: "cp ${v} $sourceRoot/src/${n}") files;
   postPatch = ''
     # Version handling
     RT_HEX_VERSION=$(printf "0x%02X%02X%02X" ''${RT_VERSION//./ })
@@ -144,9 +138,11 @@ stdenv.mkDerivation (finalAttrs: {
     automake --add-missing
     autoconf
   '';
+
   postCheck = ''
     src/rtorrent -h
   '';
+
   postInstall = ''
     installManPage doc/old/rtorrent.1
     mv doc/rtorrent.rc $out/share/rtorrent/rtorrent.rc
@@ -155,15 +151,23 @@ stdenv.mkDerivation (finalAttrs: {
     ln -s $src "$out/share/rtorrent-${finalAttrs.version}"
   '';
 
-  doCheck = true;
-  doInstallCheck = lib.versionAtLeast version "0.16";
+  dontStrip = enableDebug;
 
-  passthru = {
+  env = {
+    # TODO clarify why this is needed
+    RT_VERSION = lib.head (
+      lib.match "([0-9.]+).*" (lib.versions.pad 3 finalAttrs.finalPackage.version)
+    );
+  };
+
+  passthru = retrieveCommitInfo finalAttrs.finalPackage // {
     libtorrentVersion = libtorrent.version;
     rtorrentVersion = finalAttrs.finalPackage.version;
   };
 
   enableParallelBuilding = true;
+  doCheck = true;
+  doInstallCheck = lib.versionAtLeast version "0.16";
 
   meta = {
     description = "Ncurses client for libtorrent, ideal for use with screen, tmux, or dtach";

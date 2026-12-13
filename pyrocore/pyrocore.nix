@@ -1,4 +1,6 @@
 { lib
+, installShellFiles
+, fetchFromGitHub
 , makeWrapper
 , buildPythonPackage
 , python2
@@ -8,10 +10,7 @@
 , tempita
 , ProxyTypes
 , pyrobase
-, installShellFiles
-, fetchFromGitHub
 , makeWrapperArgs ? [ ]
-, passthru ? { }
 }:
 
 lib.fix (
@@ -110,12 +109,16 @@ lib.fix (
 
       rtorrentConfigString =
         let
-          imports = lib.splitString "\n" (
-            lib.fileContents "${finalPackage}/lib/pyroscope/rtorrent.d/.import.rc"
-          );
+          tos = x: ''
+            # print = "${lib.escape [ "\"" ] x}"
+            ${x}
+          '';
         in
-        lib.concatMapStringsSep "\n" (x: "# print = \"${lib.escape [ "\"" ] x}\"\n" + x) imports;
-    }
-    // passthru;
+        lib.pipe "${finalPackage}/lib/pyroscope/rtorrent.d/.import.rc" [
+          lib.fileContents
+          (lib.splitString "\n")
+          (lib.concatMapStrings tos)
+        ];
+    };
   }
 )

@@ -22,7 +22,6 @@ in
 
   options = {
     programs.rtorrent-ps = {
-
       system = lib.mkOption {
         type = types.bool;
         default = serviceCfg.enable;
@@ -35,7 +34,6 @@ in
     };
 
     services.rtorrent-ps = {
-
       user = lib.mkOption {
         type = types.singleLineStr;
         default = "rtorrent-ps";
@@ -61,6 +59,9 @@ in
   };
 
   config = lib.mkIf (programCfg.enable || serviceCfg.enable) {
+    environment.systemPackages =
+      lib.optional programCfg.enable programCfg.finalPackage
+      ++ lib.optional (serviceCfg.enable && serviceCfg.tmux.enable) nix-support.rtorrent-attach;
 
     services.rtorrent-ps = {
       stateDir = "/var/lib/rtorrent-ps";
@@ -68,38 +69,34 @@ in
       tmux.socketPath = "/run/rtorrent-ps/tmux";
     };
 
-    environment.systemPackages =
-      lib.optionals programCfg.enable [ programCfg.finalPackage ]
-      ++ lib.optionals (serviceCfg.enable && serviceCfg.tmux.enable) [ nix-support.rtorrent-attach ];
-
-    systemd.services = lib.mkIf serviceCfg.enable {
-      rtorrent-ps = {
-        description = "RTorrent-PS";
-        after = [ "network.target" ];
-        wants = [ "network.target" ];
-        requires = lib.optional serviceCfg.enableSocketActivation "rtorrent-ps.socket";
-        wantedBy = lib.optional (!serviceCfg.enableSocketActivation) "multi-user.target";
-        restartTriggers = [ serviceCfg.configFile ];
-        environment = lib.mkForce serviceCfg.environment;
-        serviceConfig = nix-support.serviceConfig // {
-          User = serviceCfg.user;
-          Group = serviceCfg.group;
-          ProtectHome = true;
-          RemoveIPC = true;
+    systemd = {
+      services = lib.mkIf serviceCfg.enable {
+        rtorrent-ps = {
+          description = "RTorrent-PS";
+          after = [ "network.target" ];
+          wants = [ "network.target" ];
+          requires = lib.optional serviceCfg.enableSocketActivation "rtorrent-ps.socket";
+          wantedBy = lib.optional (!serviceCfg.enableSocketActivation) "multi-user.target";
+          restartTriggers = [ serviceCfg.configFile ];
+          environment = lib.mkForce serviceCfg.environment;
+          serviceConfig = nix-support.serviceConfig // {
+            User = serviceCfg.user;
+            Group = serviceCfg.group;
+            ProtectHome = true;
+            RemoveIPC = true;
+          };
         };
       };
-    };
-
-    systemd.sockets = lib.mkIf (serviceCfg.enable && serviceCfg.enableSocketActivation) {
-      rtorrent-ps = {
-        listenStreams = [ serviceCfg.scgiLocal ];
-        wantedBy = [ "sockets.target" ];
+      sockets = lib.mkIf (serviceCfg.enable && serviceCfg.enableSocketActivation) {
+        rtorrent-ps = {
+          listenStreams = [ serviceCfg.scgiLocal ];
+          wantedBy = [ "sockets.target" ];
+        };
       };
+      tmpfiles.rules = lib.mkIf serviceCfg.enable [
+        "d ${serviceCfg.stateDir} 0750 ${serviceCfg.user} ${serviceCfg.group} -"
+      ];
     };
-
-    systemd.tmpfiles.rules = lib.mkIf serviceCfg.enable [
-      "d ${serviceCfg.stateDir} 0750 ${serviceCfg.user} ${serviceCfg.group} -"
-    ];
 
     users = lib.mkIf serviceCfg.enable {
       groups.${serviceCfg.group} = { };
