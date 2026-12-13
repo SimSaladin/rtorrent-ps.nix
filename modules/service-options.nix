@@ -89,7 +89,7 @@ let
     '';
 
     # The script to run as systemd service ExecStart= for the tmux mode.
-    tmuxktartScript = pkgs.writeShellScript "rtorrent-ps-start" ''
+    tmuxStartScript = pkgs.writeShellScript "rtorrent-ps-start" ''
       set -e
       if [[ -e ${support.logFIFO} ]]; then
         ${lib.getExe' pkgs.coreutils "rm"} ${support.logFIFO}
